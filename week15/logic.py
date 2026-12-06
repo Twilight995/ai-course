@@ -2,6 +2,9 @@ import csv
 import re
 import statistics
 from urllib.parse import quote
+import gap_text
+from gap_domains import GAP_DOMAINS, COUNTED_TOTAL
+from gap_text import standing_text, lacking_items
 
 def load_library(path="data/library_gap.csv"):
     rows = []
@@ -122,23 +125,24 @@ def is_safe_summary(text, card):
 
 def build_gap_prompt(card):
     if card["lacking_count"] == 0:
-        return f"{card['sido']} {card['sigungu']}의 공공복지 상황을 한국어 한 문장으로 말해줘.\n7개 영역 가운데 부족으로 나온 영역이 없다고 말해. 숫자는 7만 쓰고, 영역 이름은 쓰지 마."
+        return f"{card['sido']} {card['sigungu']}의 공공복지 상황을 한국어 한 문장으로 말해줘.\n{COUNTED_TOTAL}개 영역 가운데 부족으로 나온 영역이 없다고 말해. 숫자는 {COUNTED_TOTAL}만 쓰고, 영역 이름은 쓰지 마."
 
+    facts = lacking_items(card)
     lines = [
         f"아래 정보만 써서 {card['sido']} {card['sigungu']}의 공공복지 상황을 한국어 두 문장으로 설명해줘.",
-        "첫 문장에는 7개 영역 가운데 몇 개가 부족으로 나왔는지와 부족한 영역의 이름을 말해.",
-        "둘째 문장에는 아래 지표 가운데 하나를 골라 그 숫자를 그대로 말해.",
-        "아래에 없는 숫자와 아래에 없는 영역 이름은 쓰지 마. 숫자를 바꾸거나 계산하지 마.",
+        f"첫 문장에는 {COUNTED_TOTAL}개 영역 가운데 몇 개가 부족으로 나왔는지와 부족한 영역의 이름을 말해.",
+        "둘째 문장에는 아래 지표 가운데 하나를 골라 그 숫자를 그대로 말해." if facts else "둘째 문장에는 숫자를 쓰지 말고, 부족한 영역을 살펴볼 필요가 있다고 말해.",
+        "아래에 없는 숫자와 아래에 없는 영역 이름은 쓰지 마. 숫자를 바꾸거나 계산하지 마. 대괄호는 쓰지 마.",
         f"- 부족한 영역 수: {card['lacking_count']}",
         f"- 부족한 영역: {', '.join(card['lacking_names'])}"
     ]
 
-    for domain in card.get("domains", []):
-        if domain.get("level") == "부족":
-            for item in domain.get("items", []):
-                lines.append(f"- [{domain['name']}] {item['label']}: {item['value']}{item['unit']}")
+    for domain, item in facts:
+        lines.append(f"- {domain['name']}의 {item['label']}: {item['value']}{item['unit']}")
 
     return "\n".join(lines)
+
+
 def gap_card(rows, sido, sigungu):
     if not sido:
         return (None, "시도를 선택해주세요")
@@ -163,20 +167,27 @@ def gap_card(rows, sido, sigungu):
         name = domain["name"]
         level = row["level_" + key]
         
-        basis = domain["basis"]
-        if key == "access" and row.get("access_source") == "직선거리(2026)":
+        if key != "access":
+            basis = BASIS_TEXTS[row["basis_" + key]]
+        elif row.get("access_source") == "직선거리(2026)":
             basis = BASIS_ACCESS_NEW
+        else:
+            basis = BASIS_ACCESS
             
         items = []
         for item_info in domain["items"]:
-            item_key, label, unit = item_info
+            item_key, label, unit, tag = item_info
             val = row[item_key]
+            # 의료거리만 값이 클수록 나쁘다. 요약 글에는 판정과 같은 방향(중앙값보다 나쁜) 숫자만 쓴다
+            worse = val > medians[item_key] if key == "access" else val < medians[item_key]
             items.append({
                 "label": label,
                 "value": show_number(val),
                 "unit": unit,
                 "median": show_number(medians[item_key]),
-                "raw": val
+                "raw": val,
+                "tag": tag,
+                "worse": worse
             })
             
         lines = []
@@ -186,6 +197,8 @@ def gap_card(rows, sido, sigungu):
             lines.append("이 지역 안에는 분만 가능한 기관이 없습니다.")
         if key == "access" and row.get("no_er") == 1:
             lines.append("이 지역 안에는 지정 응급의료기관이 없습니다.")
+        if key == "lowincome" and row.get("no_welfare_center") == 1:
+            lines.append("이 지역 안에는 사회복지관이 없습니다.")
             
         domains_list.append({
             "key": key,
@@ -193,10 +206,13 @@ def gap_card(rows, sido, sigungu):
             "level": level,
             "basis": basis,
             "items": items,
-            "lines": lines
+            "lines": lines,
+            "counted": domain["counted"],
+            "standing": standing_text(row, key),
+            "refs": [gap_text.ref_item(rows, row, ref, show_number) for ref in domain["refs"]]
         })
         
-        if level == "부족":
+        if level == "부족" and domain["counted"]:
             lacking_names.append(name)
             
     card = {
@@ -209,7 +225,8 @@ def gap_card(rows, sido, sigungu):
         "cluster_unsure": row["cluster_unsure"],
         "library_region": row["library_region"],
         "domains": domains_list,
-        "lacking_names": lacking_names
+        "lacking_names": lacking_names,
+        "mental": gap_text.mental_ref(rows, row, show_number)
     }
     
     return (card, None)
@@ -218,41 +235,8 @@ BASIS_ACCESS = "정부 기준(응급실 30분·분만실 60분·소아청소년�
 BASIS_ACCESS_NEW = "새로 생긴 구라 정부 값이 없어, 직접 잰 직선거리 기준(응급 10km·분만 20km·소아청소년과 10km 밖 주민 비율)으로 대신함. 잣대가 달라 기준선(50%, 10%) 가까이 있으면 보통으로 봄"
 BASIS_PEER = "인구 구조가 비슷한 지역과 견준 판정"
 BASIS_NATION = "전국 230곳과 견준 판정"
+BASIS_TEXTS = {"전국 대비": BASIS_NATION, "비슷한 지역 대비": BASIS_PEER}   # 자료의 basis_ 칸 → 카드 문구
 
-# 영역 7개. items 는 (자료의 칸 이름, 화면에 쓸 이름표, 단위) 이다. 이름표에는 숫자를 쓰지 않는다.
-GAP_DOMAINS = [
-    {"key": "access", "name": "의료거리", "basis": BASIS_ACCESS, "items": [
-        ("access_pct", "응급실·분만실·소아청소년과에 제때 가기 어려운 주민 비율", "%"),
-    ]},
-    {"key": "medical", "name": "의료자원", "basis": BASIS_PEER, "items": [
-        ("doctors_per_1k", "주민 천 명당 의사 수", "명"),
-        ("clinic_per_10k", "주민 만 명당 의원 수", "곳"),
-        ("pharmacy_per_10k", "주민 만 명당 약국 수", "곳"),
-        ("pediatric_per_child_10k", "아동 만 명당 소아청소년과 수", "곳"),
-        ("obgyn_per_100k", "주민 십만 명당 산부인과 수", "곳"),
-    ]},
-    {"key": "elder", "name": "노인돌봄", "basis": BASIS_NATION, "items": [
-        ("home_care_per_old_1k", "노인 천 명당 재가노인복지시설 수", "곳"),
-        ("care_home_per_old_1k", "노인 천 명당 노인요양시설 수", "곳"),
-        ("senior_center_per_old_10k", "노인 만 명당 노인복지관 수", "곳"),
-    ]},
-    {"key": "infant", "name": "영유아보육", "basis": BASIS_PEER, "items": [
-        ("daycare_seats_per_infant_100", "영유아 백 명당 어린이집 정원", "명"),
-        ("public_daycare_seat_share", "국공립 어린이집 정원 비율", "%"),
-    ]},
-    {"key": "child", "name": "아동돌봄", "basis": BASIS_PEER, "items": [
-        ("child_center_per_child_10k", "아동 만 명당 지역아동센터 수", "곳"),
-        ("care_center_per_child_10k", "아동 만 명당 다함께돌봄센터 수", "곳"),
-    ]},
-    {"key": "disabled", "name": "장애인·복지", "basis": BASIS_NATION, "items": [
-        ("disabled_fac_per_disabled_1k", "등록장애인 천 명당 장애인 시설 수", "곳"),
-        ("welfare_center_per_recipient_10k", "기초수급자 만 명당 사회복지관 수", "곳"),
-    ]},
-    {"key": "library", "name": "도서관", "basis": BASIS_PEER, "items": [
-        ("lib_per_100k", "주민 십만 명당 공공도서관 수", "곳"),
-        ("librarians_per_100k", "주민 십만 명당 사서 수", "명"),
-    ]},
-]
 
 def gap_medians(rows):
     medians = {}
@@ -266,17 +250,19 @@ def gap_medians(rows):
 
 def load_gap(path="data/welfare_gap.csv"):
     rows = []
-    str_cols = ["sido", "sigungu", "level_access", "level_medical", "level_elder", "level_infant", "level_child", "level_disabled", "level_library", "access_source", "cluster_name", "library_region"]
-    int_cols = ["pop", "map_x", "map_y", "lacking_count", "unsure_count", "no_er", "no_delivery_room", "cluster_unsure", "small_pop", "new_gu", "few_cells"]
+    str_cols = ["sido", "sigungu", "access_source", "cluster_name", "library_region", "depress_flag"]
+    int_cols = ["pop", "map_x", "map_y", "lacking_count", "unsure_count", "no_er", "no_delivery_room", "cluster_unsure", "small_pop", "new_gu", "few_cells", "no_welfare_center"]
     with open(path, mode="r", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
         for row in reader:
             new_row = {}
             for key, value in row.items():
-                if key in str_cols:
+                if key in str_cols or key.startswith(("level_", "basis_")):
                     new_row[key] = value
                 elif key in int_cols:
                     new_row[key] = int(value)
+                elif value == "":
+                    new_row[key] = None      # 참고값의 빈칸(값 없음)
                 else:
                     new_row[key] = float(value)
             rows.append(new_row)
@@ -306,7 +292,7 @@ def gap_notices(rows, card):
         notices.append("주민이 3만 명보다 적어, 시설 한 곳 차이로 숫자가 크게 달라집니다.")
         
     if row.get("new_gu") == 1:
-        notices.append("2026년에 새로 생긴 구입니다. 어린이집·기초연금 등 일부 값은 옛 구의 값을 인구 비율로 나눈 추정입니다.")
+        notices.append("이 구는 2026년에 새로 생겨, 일부 값은 옛 구의 값을 그대로 가져온 근사입니다.")
         
     if row.get("few_cells") == 1:
         notices.append("면적이 좁아 거리 값이 거칠게 계산됐습니다.")
@@ -443,10 +429,10 @@ def build_map_svg(map_data, big=False):
 
 def gap_fallback_summary(card):
     if card["lacking_count"] == 0:
-        return f"{card['sigungu']}의 7개 영역 가운데 부족으로 나온 영역은 없습니다."
+        return f"{card['sigungu']}의 {COUNTED_TOTAL}개 영역 가운데 부족으로 나온 영역은 없습니다."
     else:
         names = ", ".join(card["lacking_names"])
-        return f"{card['sigungu']}의 7개 영역 가운데 {card['lacking_count']}개가 부족으로 나왔습니다. 부족한 영역은 {names}입니다."
+        return f"{card['sigungu']}의 {COUNTED_TOTAL}개 영역 가운데 {card['lacking_count']}개가 부족으로 나왔습니다. 부족한 영역은 {names}입니다."
 
 def is_safe_gap_summary(text, card):
     if text is None:
@@ -456,20 +442,17 @@ def is_safe_gap_summary(text, card):
     if len(text) > 200:
         return False
 
-    allowed = {"7", str(card["lacking_count"])}
-    for domain in card.get("domains", []):
-        if domain.get("level") == "부족":
-            for item in domain.get("items", []):
-                allowed.add(item["value"])
+    if "[" in text:      # 프롬프트의 자리 표시를 그대로 옮겨 적은 글
+        return False
 
-    import re
+    allowed, banned = gap_text.summary_rules(card, COUNTED_TOTAL)
     numbers_in_text = re.findall(r"\d+(?:\.\d+)?", text)
     for num in numbers_in_text:
         if num not in allowed:
             return False
 
-    for domain in card.get("domains", []):
-        if domain["name"] in text and domain.get("level") != "부족":
+    for name in banned:
+        if name in text:
             return False
 
     return True
@@ -479,12 +462,13 @@ def is_good_gap_summary(text, card):
     if not is_safe_gap_summary(text, card):
         return False
     numbers = re.findall(r"\d+(?:\.\d+)?", text)
-    if "7" not in numbers:
+    if str(COUNTED_TOTAL) not in numbers:
         return False
     if card["lacking_count"] > 0 and str(card["lacking_count"]) not in numbers:
         return False
     return True
 
+MAP_CAVEAT = "시설·인력의 공급을 견준 지도입니다. 주민의 어려움을 직접 잰 것이 아닙니다."
 AREA_LEVEL_COLORS = {"부족": "#c0392b", "경계": "#b7791f", "비슷": "#b7791f", "넉넉": "#2e7d5b"}
 
 def load_map_paths(path="data/map_paths.csv"):
@@ -546,8 +530,9 @@ def home_view(rows, paths, views, sido="", domain=""):
         map_note = f"{name} 영역의 판정으로 칠했습니다. 부족 → 보통 → 넉넉 순서입니다. 구역을 누르면 그 지역으로 갑니다."
     else:
         legend = [("#c0392b", "부족 4개 이상"), ("#e67e22", "부족 2~3개"), ("#5b82b5", "부족 0~1개")]
-        map_note = "7개 영역 가운데 부족한 영역의 수로 칠했습니다. 구역을 누르면 그 지역으로 갑니다."
-        
+        map_note = f"{COUNTED_TOTAL}개 영역 가운데 부족한 영역의 수로 칠했습니다. 구역을 누르면 그 지역으로 갑니다."
+    map_note += " " + MAP_CAVEAT
+
     return {
         "sido_list": sido_list,
         "sido": sido,

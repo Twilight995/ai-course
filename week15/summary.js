@@ -17,7 +17,8 @@ function checkSummary(text, info) {
   const numbers = text.match(/\d+(?:\.\d+)?/g) || [];
   if (numbers.some(num => !info.allowed.includes(num))) return false;
   if (info.banned.some(banned => text.includes(banned))) return false;
-  if (!numbers.includes("7")) return false;
+  if (text.includes("[")) return false;
+  if (!numbers.includes("8")) return false;
   if (info.count > 0 && !numbers.includes(String(info.count))) return false;
   return true;
 }

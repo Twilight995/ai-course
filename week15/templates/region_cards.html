@@ -1,0 +1,35 @@
+{% for d in card.domains %}
+<div class="card" style="border-left-color: {{ colors[d.level] }};">
+  <h2>{% if not d.counted %}문화(참고) · {% endif %}{{ d.name }} · {{ labels[d.level] }}</h2>
+  {% if d.standing %}
+  <p class="basis">{{ d.standing }}</p>
+  {% endif %}
+  {% for i in d["items"] %}
+  <div class="item" aria-label="{{ i.label }} {{ i.value }}{{ i.unit }} (전국 중앙값(참고) {{ i.median }}{{ i.unit }})"><span class="label">{{ i.label }}<small>{{ i.tag }}</small></span><span class="value">{{ i.value }}{{ i.unit }}<small>전국 중앙값(참고) {{ i.median }}{{ i.unit }}</small></span></div>
+  {% endfor %}
+  {% for line in d.lines %}
+  <p class="{% if '기준선' in line %}hint{% else %}alert{% endif %}">{{ line }}</p>
+  {% endfor %}
+  <p class="basis">{{ d.basis }}</p>
+  {% if d.refs %}
+  <p class="basis">참고(판정에 쓰지 않은 값)</p>
+  {% for r in d.refs %}
+  <div class="item"><span class="label">{{ r.label }}{% if r.tag %}<small>{{ r.tag }}</small>{% endif %}</span><span class="value">{{ r.value }}{% if r.note %}<small>{{ r.note }}</small>{% endif %}</span></div>
+  {% endfor %}
+  {% endif %}
+  {% if d.key == 'library' and card.library_region %}
+  <div class="btn-row"><a class="btn btn-light" href="/library?region={{ card.library_region|urlencode }}">도서관 자세히 보기</a></div>
+  {% endif %}
+</div>
+{% endfor %}
+
+<div class="card" style="border-left-color: #7a828c;">
+  <h2>정신건강(참고)</h2>
+  <div class="item"><span class="label">지난 한 해 우울감을 겪은 주민 비율<small>표본조사(오차 있음)</small></span><span class="value">{{ card.mental.value }}{% if card.mental.note %}<small>{{ card.mental.note }}</small>{% endif %}</span></div>
+  {% if card.mental.flag == '높음' %}
+  <p class="hint">오차를 감안해도 전국 중앙값보다 높게 나왔습니다.</p>
+  {% elif card.mental.flag == '낮음' %}
+  <p class="hint">오차를 감안해도 전국 중앙값보다 낮게 나왔습니다.</p>
+  {% endif %}
+  <p class="basis">판정하지 않고 값만 보여 줍니다.</p>
+</div>

@@ -35,6 +35,8 @@ def build_all(summaries):
         site["colors"][key] = {k: logic.area_color(row, k) for k in domain_keys}
         card, _ = logic.gap_card(rows, row["sido"], row["sigungu"])
         saved = summaries.get(key, (logic.gap_fallback_summary(card), "기본 요약"))
+        if not logic.is_good_gap_summary(saved[0], card):   # 받아 둔 글이 지금의 판정과 어긋나면 쓰지 않는다
+            saved = (logic.gap_fallback_summary(card), "기본 요약")
         site["summary"][key] = build_site.summary_info(card, saved)
     site["missing"] = page("/region", {"region": "없는도|없는군"})
     return site

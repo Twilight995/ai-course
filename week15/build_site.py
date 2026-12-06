@@ -4,6 +4,7 @@ import os
 import re
 import app
 import logic
+import gap_text
 
 def cut_container(html):
     start_marker = '<div class="container">'
@@ -49,15 +50,8 @@ def replace_block(fragment, start_text, new_text):
     return fragment[:start] + new_text + fragment[end:]
 
 def summary_info(card, saved):
-    allowed = {"7", str(card["lacking_count"])}
-    banned = []
-    for domain in card["domains"]:
-        if domain["level"] == "부족":
-            for item in domain["items"]:
-                allowed.add(item["value"])
-        else:
-            banned.append(domain["name"])
-    
+    allowed, banned = gap_text.summary_rules(card, logic.COUNTED_TOTAL)
+
     return {
         "prompt": logic.build_gap_prompt(card),
         "saved": saved[0],
