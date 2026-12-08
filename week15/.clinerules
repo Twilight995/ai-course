@@ -1,5 +1,5 @@
 - 답과 주석은 한국어로 쓴다. 변수와 함수 이름은 영어로 쓴다.
-- 작업을 시작하기 전에 SPEC.md를 읽는다.
+- 작업을 시작하기 전에 SPEC_v2.md를 읽는다.
 - 요청한 범위 밖의 파일과 기능은 건드리지 않는다. 필요하다고 판단되면 먼저 묻는다.
 - 이미 통과한 테스트 케이스는 지우거나 고치지 않는다. 테스트가 실패하면 테스트가 아니라 코드를 고친다.
 - 코드를 고친 뒤에는 python test_logic.py (app.py를 고쳤으면 python test_app.py 도)를 실행해 결과를 보고한다.
@@ -15,4 +15,4 @@
 - JavaScript 는 view.js 와 summary.js 에만 쓴다. 외부 CSS·CDN 은 쓰지 않는다.
 - 예외(15단계에서만): fetch_summaries.py 가 data/gap_summaries.csv 를 새로 쓰는 것은 된다. data/ 의 다른 파일은 고치지 않는다.
 - 예외(19단계에서만): 화면의 판정 말을 부족·보통·넉넉으로 바꾸므로 logic.py 의 문구 두 줄·색 한 줄·범례 두 줄과, test_logic.py 71·75·134·140·148번, test_app.py 16·18·20·34·38번, test_static.py 19·20·21번을 새 말에 맞게 바꾼다.
-- 예외(21단계에서만): 영역을 다시 묶으므로 SPEC 14.7 에 적은 대로 logic.py, build_site.py, make_site.py, summary.js, templates/, static/style.css, index.html 과 테스트 세 파일을 고친다. data/welfare_gap.csv 는 새 자료로 바꾸고 data/gap_summaries.csv 는 다시 받는다. view.js 는 고치지 않는다.
+- 예외(21단계에서만): 영역을 다시 묶으므로 SPEC_v2.md 14.7 에 적은 대로 logic.py, build_site.py, make_site.py, summary.js, templates/, static/style.css, index.html 과 테스트 세 파일을 고친다. data/welfare_gap.csv 는 새 자료로 바꾸고 data/gap_summaries.csv 는 다시 받는다. view.js 는 고치지 않는다.
